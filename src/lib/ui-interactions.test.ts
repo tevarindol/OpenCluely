@@ -76,10 +76,11 @@ describe('SettingsDrawer tabs & API key UI', () => {
     document.body.appendChild(target);
 
     const onSaveKey = vi.fn();
+    const onSave = vi.fn();
     const instance = mount(SettingsDrawer, {
       target,
       props: {
-        settings: structuredClone(defaultSettings),
+        settings: { ...structuredClone(defaultSettings), whisperModel: 'base.en.q5_1' },
         stealth: {
           captureExcluded: true,
           nonActivating: true,
@@ -90,7 +91,7 @@ describe('SettingsDrawer tabs & API key UI', () => {
         whisperModels: [],
         downloadProgress: null,
         profile: { resumeSummary: '', targetRole: '', jobDescription: '' },
-        onSave: vi.fn(),
+        onSave,
         onSaveKey,
         onDownloadWhisper: vi.fn(),
         onSaveProfile: vi.fn(),
@@ -108,6 +109,18 @@ describe('SettingsDrawer tabs & API key UI', () => {
     findTab('Audio & Whisper').click();
     flushSync();
     expect(target.textContent).toContain('Voice Recognition Engine');
+
+    findTab('English').click();
+    flushSync();
+    findTab('Українська').click();
+    flushSync();
+    expect(onSave).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        localWhisperLanguage: 'uk',
+        whisperLanguage: 'en',
+        whisperModel: 'base.en.q5_1',
+      })
+    );
 
     findTab('Skills & Profile').click();
     flushSync();

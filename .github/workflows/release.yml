@@ -11,9 +11,13 @@ on:
         required: false
         default: false
         type: boolean
+      cuda:
+        description: 'Build an NVIDIA RTX 40-series CUDA installer (artifact only)'
+        default: false
+        type: boolean
 
 permissions:
-  contents: write
+  contents: read
 
 env:
   CARGO_INCREMENTAL: '0'
@@ -32,11 +36,12 @@ env:
 
 jobs:
   build-windows:
-    runs-on: windows-latest
+    runs-on: ${{ inputs.cuda && 'windows-2022' || 'windows-latest' }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - uses: actions/setup-node@v4
         with:
@@ -62,7 +67,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
-          shared-key: portable-avx2-v1
+          shared-key: ${{ inputs.cuda && 'rtx40-cuda-12.8' || 'portable-avx2-v1' }}
 
       # ---------- Sync tag version into package.json + tauri.conf.json + Cargo.toml ----------
       - name: Determine release version
@@ -121,13 +126,39 @@ jobs:
         run: cargo test
 
       # ---------- Build ----------
-      - name: Build Tauri NSIS installer
+      - name: Install CUDA 12.8 for RTX 40-series
+        if: inputs.cuda
+        uses: Jimver/cuda-toolkit@b8bf9c6c28f8a92fbb04dcfcaee872e60c57462d # v0.2.36
+        with:
+          cuda: '12.8.1'
+          method: network
+          sub-packages: '["nvcc", "cudart", "thrust", "cublas", "cublas_dev"]'
+
+      - name: Stage CUDA runtime files for the installer
+        if: inputs.cuda
         shell: pwsh
+        run: |
+          $runtime = New-Item -ItemType Directory -Force 'src-tauri/target/cuda-runtime'
+          foreach ($dll in @('cudart64_12.dll', 'cublas64_12.dll', 'cublasLt64_12.dll')) {
+            Copy-Item "$env:CUDA_PATH/bin/$dll" $runtime.FullName
+          }
+          $redist = 'https://developer.download.nvidia.com/compute/cuda/redist'
+          foreach ($component in @('cuda_cudart', 'libcublas')) {
+            Invoke-WebRequest "$redist/$component/LICENSE.txt" -OutFile (Join-Path $runtime.FullName "$component-LICENSE.txt")
+          }
+
+      - name: Build Tauri NSIS installer
+        if: '!inputs.cuda'
         run: npx tauri build --bundles nsis
+
+      - name: Build Tauri NSIS CUDA installer
+        if: inputs.cuda
+        env:
+          CMAKE_CUDA_ARCHITECTURES: '89'
+        run: npx tauri build --bundles nsis --features whisper-cuda --config src-tauri/tauri.cuda.conf.json
 
       # ---------- Gather artifacts ----------
       - name: Collect installer & generate SHA-256 checksums
-        id: artifacts
         shell: pwsh
         run: |
           $bundle = "src-tauri/target/release/bundle/nsis"
@@ -136,22 +167,56 @@ jobs:
 
           $staging = "release-artifacts"
           New-Item -ItemType Directory -Force $staging | Out-Null
-          Copy-Item $exe.FullName "$staging/"
+          $exeName = $exe.Name
+          if ($env:CUDA_BUILD -eq 'true') {
+            $exeName = "$($exe.BaseName)-cuda$($exe.Extension)"
+            $entries = & 'C:\Program Files\7-Zip\7z.exe' l -slt $exe.FullName
+            if ($LASTEXITCODE -ne 0) { throw 'Could not inspect the CUDA installer' }
+            foreach ($dll in @('cudart64_12.dll', 'cublas64_12.dll', 'cublasLt64_12.dll')) {
+              if ("Path = $dll" -notin $entries) { throw "Missing CUDA runtime DLL: $dll" }
+            }
+          }
+          Copy-Item $exe.FullName "$staging/$exeName"
 
           # SHA-256 checksums
           $hashFile = "$staging/SHA256SUMS.txt"
           $hash = (Get-FileHash $exe.FullName -Algorithm SHA256).Hash.ToLower()
-          "$hash  $($exe.Name)" | Set-Content $hashFile
+          "$hash  $exeName" | Set-Content $hashFile
+        env:
+          CUDA_BUILD: ${{ inputs.cuda }}
 
-          echo "EXE_NAME=$($exe.Name)" | Out-File -FilePath $env:GITHUB_ENV -Append
-          echo "STAGING=$staging" | Out-File -FilePath $env:GITHUB_ENV -Append
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.cuda && 'opencluely-v2-windows-x64-cuda' || 'opencluely-v2-windows-x64' }}
+          path: release-artifacts/*
+          retention-days: 30
 
-      # ---------- Categorized changelog ----------
+  publish-release:
+    if: github.ref_type == 'tag' && !inputs.dry_run && !inputs.cuda
+    needs: build-windows
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Download Windows installer
+        uses: actions/download-artifact@v4
+        with:
+          name: opencluely-v2-windows-x64
+          path: release-artifacts
+
       - name: Generate categorized changelog
-        id: changelog
-        if: github.ref_type == 'tag'
         shell: pwsh
         run: |
+          $exe = @(Get-ChildItem 'release-artifacts/*.exe')
+          if ($exe.Count -ne 1) { throw 'Expected exactly one Windows installer' }
+          $exeName = $exe[0].Name
+
           $prev = git describe --tags --abbrev=0 HEAD~1 2>$null
           if ($prev) {
             $log = git log "$prev..HEAD" --pretty=format:"%s" --no-merges
@@ -173,8 +238,8 @@ jobs:
             "**Native Tauri v2 + Rust + Svelte 5 NSIS installer.**"
             ""
             "### Installer"
-            "- ``$env:EXE_NAME``"
-            "- Verify: ``Get-FileHash .\$env:EXE_NAME -Algorithm SHA256``"
+            "- ``$exeName``"
+            "- Verify: ``Get-FileHash .\$exeName -Algorithm SHA256``"
             ""
           )
           if ($feat) { $lines += @("### Features") + $feat + @("") }
@@ -184,17 +249,7 @@ jobs:
 
           [System.IO.File]::WriteAllText("$PWD/RELEASE_NOTES.md", ($lines -join "`n"), [System.Text.UTF8Encoding]::new($false))
 
-      # ---------- Upload build artifact (always) ----------
-      - name: Upload build artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: opencluely-v2-windows-x64
-          path: ${{ env.STAGING }}/*
-          retention-days: 30
-
-      # ---------- Publish GitHub Release (tag push only, unless dry_run) ----------
       - name: Publish GitHub Release
-        if: github.ref_type == 'tag' && !inputs.dry_run
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_name }}
@@ -203,7 +258,7 @@ jobs:
           draft: false
           prerelease: ${{ contains(github.ref_name, '-') }}
           files: |
-            ${{ env.STAGING }}/${{ env.EXE_NAME }}
-            ${{ env.STAGING }}/SHA256SUMS.txt
+            release-artifacts/*.exe
+            release-artifacts/SHA256SUMS.txt
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

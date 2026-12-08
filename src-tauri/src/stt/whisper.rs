@@ -219,20 +219,17 @@ impl WhisperEngine {
         params.set_suppress_blank(true);
 
         let normalized_lang = language.trim().to_ascii_lowercase();
-        if normalized_lang.is_empty() || normalized_lang == "auto" {
-            params.set_detect_language(true);
-            params.set_language(None);
-        } else {
-            params.set_detect_language(false);
-            params.set_language(Some(match normalized_lang.as_str() {
-                "en" | "english" => "en",
-                "hi" | "hindi" => "hi",
-                "es" | "spanish" => "es",
-                "fr" | "french" => "fr",
-                "de" | "german" => "de",
-                _ => "en",
-            }));
-        }
+        // A null language detects and transcribes; the detection flag stops after detection.
+        params.set_detect_language(false);
+        params.set_language(match normalized_lang.as_str() {
+            "" | "auto" => None,
+            "hi" | "hindi" => Some("hi"),
+            "es" | "spanish" => Some("es"),
+            "fr" | "french" => Some("fr"),
+            "de" | "german" => Some("de"),
+            "uk" => Some("uk"),
+            _ => Some("en"),
+        });
 
         state
             .full(params, samples_16khz)

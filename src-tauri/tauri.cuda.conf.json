@@ -1,0 +1,11 @@
+{
+  "bundle": {
+    "resources": {
+      "target/cuda-runtime/cudart64_12.dll": "cudart64_12.dll",
+      "target/cuda-runtime/cublas64_12.dll": "cublas64_12.dll",
+      "target/cuda-runtime/cublasLt64_12.dll": "cublasLt64_12.dll",
+      "target/cuda-runtime/cuda_cudart-LICENSE.txt": "cuda_cudart-LICENSE.txt",
+      "target/cuda-runtime/libcublas-LICENSE.txt": "libcublas-LICENSE.txt"
+    }
+  }
+}

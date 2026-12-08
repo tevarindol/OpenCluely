@@ -673,7 +673,11 @@ async fn transcribe_turn(
         SttEngineMode::LocalWhisper => {
             let engine = Arc::clone(whisper);
             let model_id = settings.whisper_model;
-            let lang = settings.whisper_language.clone();
+            let lang = settings
+                .local_whisper_language
+                .as_deref()
+                .unwrap_or(&settings.whisper_language)
+                .to_owned();
             tokio::task::spawn_blocking(move || engine.transcribe_pcm(model_id, &lang, &samples))
                 .await
                 .map_err(|e| format!("whisper task join error: {e}"))?

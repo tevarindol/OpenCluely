@@ -183,6 +183,7 @@ export interface AppSettings {
   sttEngine: SttEngineMode;
   whisperModel: WhisperModelId;
   whisperLanguage: string;
+  localWhisperLanguage?: string;
   vadSilenceMs: number;
   ocrPreferTextFastPath: boolean;
   liveWatchEnabled: boolean;

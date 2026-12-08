@@ -66,6 +66,8 @@ pub struct AppSettings {
     pub stt_engine: SttEngineMode,
     pub whisper_model: WhisperModelId,
     pub whisper_language: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub local_whisper_language: Option<String>,
     pub vad_silence_ms: u32,
     pub ocr_prefer_text_fast_path: bool,
     pub live_watch_enabled: bool,
@@ -91,6 +93,7 @@ impl Default for AppSettings {
             stt_engine: SttEngineMode::LocalWhisper,
             whisper_model: WhisperModelId::SmallQ5,
             whisper_language: "en".to_string(),
+            local_whisper_language: None,
             vad_silence_ms: 1800,
             ocr_prefer_text_fast_path: true,
             live_watch_enabled: false,

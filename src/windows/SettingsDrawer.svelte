@@ -644,6 +644,33 @@
           {/if}
 
           <div class="pt-2 border-t border-white/10 space-y-2">
+            {#if draft.sttEngine === 'local_whisper'}
+              <div class="flex items-center justify-between gap-2">
+                <div>
+                  <div class="font-medium">Whisper Language</div>
+                  <div class="text-[11px] text-slate-400">The Base English model only supports English.</div>
+                </div>
+                <DropdownMenu
+                  compact={false}
+                  align="right"
+                  value={draft.localWhisperLanguage ?? draft.whisperLanguage}
+                  options={[
+                    { id: 'en', label: 'English' },
+                    { id: 'uk', label: 'Українська' },
+                    { id: 'auto', label: 'Auto-detect' },
+                    { id: 'hi', label: 'Hindi' },
+                    { id: 'es', label: 'Spanish' },
+                    { id: 'fr', label: 'French' },
+                    { id: 'de', label: 'German' },
+                  ]}
+                  onSelect={(id) => {
+                    const next = clonePlain(draft);
+                    next.localWhisperLanguage = id;
+                    commit(next);
+                  }}
+                />
+              </div>
+            {/if}
             <div class="flex items-center gap-1.5 font-medium">
               <span>Offline Voice Models (No Key Needed)</span>
               <button type="button" onclick={() => toggleInfo('whisperModels')} class="text-slate-400 hover:text-emerald-300 cursor-pointer" title="What does this do?">
